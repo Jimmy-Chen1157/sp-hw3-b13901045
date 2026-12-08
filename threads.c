@@ -1,49 +1,79 @@
 #include "threadtools.h"
 #include <stdio.h>
-#include <stdlib.h>
 #include <unistd.h>
 
-// Tasks must explicitly call worker_return(val), worker_yield(), or worker_join(task_id). No natural returns allowed.
-
+/* Execute one resumable Task step on the assigned Worker pthread. */
 void worker_main(int worker_id) {
-    // worker init
-    worker_init(worker_id);
-    while(1) {
-        // worker got task id, task type, task args
-        if (CURRENT_TASK->type == 1) {
-            // Fibonacci
-            CURRENT_TASK->i++;
-            if (CURRENT_TASK->i <= 2) {
-                CURRENT_TASK->x = CURRENT_TASK->y = 1;
-            } else {
-                /* We don't need to save tmp, so it's safe to declare it locally. */
-                int tmp = CURRENT_TASK->y;
-                CURRENT_TASK->y = CURRENT_TASK->x + CURRENT_TASK->y;
-                CURRENT_TASK->x = tmp;
-            }
-            printf("[Worker %d]Task %d (Fibonacci): f(%d) = %d\n", CURRENT_WORKER_ID, CURRENT_TASK->id, CURRENT_TASK->i, CURRENT_TASK->y);
-            sleep(1);
-            if (CURRENT_TASK->i == CURRENT_TASK->arg) {
-                worker_return(CURRENT_TASK->y);
-            } else {
-                worker_yield();
-            }
-        } else if (CURRENT_TASK->type == 2) {
-            // Factorial
-            // TODO:
-            
-        } else if (CURRENT_TASK->type == 3) {
-            // Find nth prime
-            // TODO:
-            
-        } else if (CURRENT_TASK->type == 4) {
-            // Adder
-            // TODO:
-            
-        } else {
-            fprintf(stderr, "Error: Unknown task type %d.\n", CURRENT_TASK->type);
-            worker_return(-1);
-        }
-    }
 
+    worker_init(worker_id);
+
+    for (;;) {
+    if (CURRENT_TASK->type == 1) {
+        CURRENT_TASK->i++;
+        if (CURRENT_TASK->i <= 2) CURRENT_TASK->x = CURRENT_TASK->y = 1;
+        else {
+            tmp = CURRENT_TASK->y;
+            CURRENT_TASK->y = CURRENT_TASK->x + CURRENT_TASK->y;
+            CURRENT_TASK->x = tmp;
+        }
+        printf("[Worker %d]Task %d (Fibonacci): f(%d) = %d\n",
+               CURRENT_WORKER_ID, CURRENT_TASK->id, CURRENT_TASK->i, CURRENT_TASK->y);
+        sleep(1);
+        if (CURRENT_TASK->i == CURRENT_TASK->arg) worker_return(CURRENT_TASK->y);
+        worker_yield();
+    } else if (CURRENT_TASK->type == 2) {
+        CURRENT_TASK->i++;
+        if (CURRENT_TASK->i == 1) CURRENT_TASK->y = 1;
+        else CURRENT_TASK->y *= CURRENT_TASK->i;
+        printf("[Worker %d]Task %d (Factorial): %d! = %d\n",
+               CURRENT_WORKER_ID, CURRENT_TASK->id, CURRENT_TASK->i, CURRENT_TASK->y);
+        sleep(1);
+        if (CURRENT_TASK->i == CURRENT_TASK->arg) worker_return(CURRENT_TASK->y);
+        worker_yield();
+    } else if (CURRENT_TASK->type == 3) {
+        CURRENT_TASK->i++;
+        if (CURRENT_TASK->i == 1) {
+            CURRENT_TASK->y = 2;
+        } else if (CURRENT_TASK->i == 2) {
+            CURRENT_TASK->y = 3;
+        } else {
+            do {
+                prime = 1;
+                CURRENT_TASK->y += 2;
+                for (d = 2; d * d <= CURRENT_TASK->y; d += 1)
+                  if (CURRENT_TASK->y % d == 0) prime = 0; 
+            } while (!prime);
+        }
+        printf("[Worker %d]Task %d (Prime): Found #%d -> %d\n",
+               CURRENT_WORKER_ID, CURRENT_TASK->id, CURRENT_TASK->i, CURRENT_TASK->y);
+        sleep(1);
+        if (CURRENT_TASK->i == CURRENT_TASK->arg) worker_return(CURRENT_TASK->y);
+        worker_yield();
+    } else if (CURRENT_TASK->type == 4) {
+        if (CURRENT_TASK->i == 0) {
+            CURRENT_TASK->num[0] = (unsigned int)CURRENT_TASK->arg >> 16;
+            CURRENT_TASK->num[1] = CURRENT_TASK->arg & 0xFFFF;
+            printf("[Worker %d]Task %d (Adder): Waiting for target#%d value...\n",
+                   CURRENT_WORKER_ID, CURRENT_TASK->id, CURRENT_TASK->num[0]);
+            CURRENT_TASK->i = 1;
+            worker_join(CURRENT_TASK->num[0]);
+        }
+        if (CURRENT_TASK->i == 1) {
+            printf("[Worker %d]Task %d (Adder): Waiting for target#%d value...\n",
+                   CURRENT_WORKER_ID, CURRENT_TASK->id, CURRENT_TASK->num[1]);
+            CURRENT_TASK->i = 2;
+            worker_join(CURRENT_TASK->num[1]);
+        }
+        a = CURRENT_TASK->num[0];
+        b = CURRENT_TASK->num[1];
+        value = task_return_values[a] + task_return_values[b];
+        printf("[Worker %d]Task %d (Adder): target#%d + target#%d = %d\n",
+               CURRENT_WORKER_ID, CURRENT_TASK->id, a, b, value);
+        sleep(1);
+        worker_return(value);
+    } else {
+        fprintf(stderr, "Error: Unknown task type %d.\n", CURRENT_TASK->type);
+        worker_return(-1);
+    }
+    }
 }
